@@ -1,0 +1,100 @@
+import { concat, encodeFunctionData, zeroAddress } from "viem";
+import { fairLaunchFactoryAbi } from "./abi.js";
+import { BONDING_SUPPLY } from "./bonding.js";
+import { MOPSY, WHYPE } from "./chain.js";
+import { encodeLinks } from "./metadata.js";
+import { TICK_SPACING } from "./pool.js";
+/** FairLaunchFactory and FairLaunchHook constants. */
+export const FEE_TIERS_BPS = [100, 200, 300, 500];
+export const PROTOCOL_FEE_BPS = 40;
+export const MIN_SUPPLY = 10n ** 18n;
+export const MAX_SUPPLY = 10n ** 33n;
+export const MAX_INITIAL_BUY_BPS = 1_000;
+export const MIN_LOCK = 86_400;
+export const MAX_LOCK = 4 * 365 * 86_400;
+export const SHARE_WALLET = 0;
+export const SHARE_GITHUB = 1;
+export const SHARE_X = 2;
+const BPS = 10_000;
+/**
+ * The factory's own checks, run before sending, so a bad configuration fails here and not in the wallet. Returns the
+ * problems found (empty when valid). The factory stays the authority: also simulate the transaction before sending.
+ */
+export function checkLaunchParams(p, mode, value = 0n) {
+    const e = [];
+    const isTier = (b) => FEE_TIERS_BPS.includes(b);
+    if (!p.name.trim() || !p.symbol.trim())
+        e.push("name and symbol are required");
+    if (!isTier(p.buyFeeBps) || !isTier(p.sellFeeBps))
+        e.push("buy and sell fees must each be 100, 200, 300 or 500 bps");
+    if (mode === "bonding") {
+        if (p.totalSupply !== BONDING_SUPPLY)
+            e.push("a bonding launch has exactly 1,000,000,000 tokens (1e27 wei)");
+        if (p.startTick !== 0)
+            e.push("a bonding launch has startTick 0: the curve sets every price");
+        if (p.quote.toLowerCase() !== WHYPE.toLowerCase())
+            e.push("a bonding launch is quoted in WHYPE");
+    }
+    else {
+        if (p.totalSupply < MIN_SUPPLY || p.totalSupply > MAX_SUPPLY)
+            e.push("supply must be between 1 and 1e15 tokens");
+        if (!Number.isInteger(p.startTick) || p.startTick % TICK_SPACING !== 0)
+            e.push("startTick must be a multiple of 200");
+    }
+    if (p.feeRecipient === zeroAddress)
+        e.push("feeRecipient is required");
+    if (p.shareKind === SHARE_WALLET) {
+        if (p.shareSocialId !== 0n)
+            e.push("shareSocialId must be 0 for a wallet recipient");
+        if ((p.shareBps === 0) !== (p.shareRecipient === zeroAddress))
+            e.push("shareRecipient and shareBps go together");
+    }
+    else if (p.shareKind === SHARE_GITHUB || p.shareKind === SHARE_X) {
+        if (p.shareSocialId === 0n || p.shareRecipient !== zeroAddress || p.shareBps === 0) {
+            e.push("a social recipient needs its account id, shareBps > 0 and no shareRecipient");
+        }
+        if (p.quote.toLowerCase() !== WHYPE.toLowerCase())
+            e.push("social recipients are paid in WHYPE: quote must be WHYPE");
+    }
+    else {
+        e.push("shareKind must be 0 (wallet), 1 (GitHub) or 2 (X)");
+    }
+    const split = p.rewardBps + p.shareBps;
+    if (p.rewardBps < 0 || p.shareBps < 0 || split > BPS || (p.rewardBps !== 0 && p.shareBps !== 0 && split !== BPS)) {
+        e.push("the creator side goes to one destination or two that add up to 100%");
+    }
+    if (p.shareRecipient.toLowerCase() === p.feeRecipient.toLowerCase())
+        e.push("shareRecipient must differ from feeRecipient");
+    if (p.lockBps < 0 || p.lockBps > BPS)
+        e.push("lockBps must be 0–10,000");
+    if (p.lockBps !== 0 && (value === 0n || p.lockDuration < MIN_LOCK || p.lockDuration > MAX_LOCK)) {
+        e.push("a lock needs a launch buy and a duration of 1 day to 4 years");
+    }
+    return e;
+}
+/** Transaction for a Direct launch: `value` is the optional creator buy in native HYPE. */
+export function buildLaunch(p, opts = {}) {
+    return launchTx(encodeFunctionData({ abi: fairLaunchFactoryAbi, functionName: "launch", args: [p] }), opts);
+}
+/**
+ * Transaction for a bonding launch. The factory prices the curve from its reference start market cap
+ * (`refStartMcap`, in WHYPE wei) and reverts unless it is within [minStartMcap, maxStartMcap] when the transaction
+ * runs, so a reference changed after signing can't reprice the launch. `refBounds` makes the band.
+ */
+export function buildLaunchBonding(p, bounds, opts = {}) {
+    const data = encodeFunctionData({
+        abi: fairLaunchFactoryAbi,
+        functionName: "launchBonding",
+        args: [p, bounds.minStartMcap, bounds.maxStartMcap],
+    });
+    return launchTx(data, opts);
+}
+/** A [min, max] band of `toleranceBps` around the current reference start market cap. */
+export const refBounds = (refStartMcap, toleranceBps = 0) => ({
+    minStartMcap: (refStartMcap * BigInt(BPS - toleranceBps)) / BigInt(BPS),
+    maxStartMcap: (refStartMcap * BigInt(BPS + toleranceBps)) / BigInt(BPS),
+});
+function launchTx(data, opts) {
+    const suffix = opts.metadata ? encodeLinks(opts.metadata) : undefined;
+    return { to: MOPSY.factory, data: suffix ? concat([data, suffix]) : data, value: opts.value ?? 0n };
+}

@@ -1,0 +1,222 @@
+/**
+ * Launch metadata: website, X, Telegram, extra labelled links, description, image and valuation preset. Same code as
+ * mopsy.family. The JSON is appended to the launch transaction's calldata, after the ABI-encoded `launch(params)`
+ * arguments, which Solidity ignores (proven in test/LaunchMetadata.t.sol of mopsyfamily/mopsy-fairlaunch). The links are therefore on chain, in the transaction that emitted
+ * `Launched`, sent by the token's creator; they are fixed at launch and cannot be edited.
+ *
+ * Suffix layout: utf8 JSON ‖ uint16 JSON length (big-endian) ‖ "MOPSY" 0x01.
+ * Anything decoded from chain is untrusted (anyone can append bytes to their own launch) and is re-validated with
+ * the same rules mopsy.family's launch form applies.
+ */
+export const MAX_EXTRA_LINKS = 5;
+export const MAX_LABEL = 24;
+export const MAX_URL = 200;
+export const MAX_JSON_BYTES = 2048;
+export const MAX_DESCRIPTION = 280;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+// CIDv0 (Qm…, base58btc) or CIDv1 in base32 (b…), the two forms Pinata returns.
+const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{58,})$/;
+const MARKER = "4d4f50535901"; // "MOPSY" 0x01
+// Shorteners hide the destination; links must point where they say.
+const SHORTENERS = new Set(["bit.ly", "t.co", "tinyurl.com", "goo.gl", "ow.ly", "is.gd", "buff.ly", "cutt.ly", "rebrand.ly", "shorturl.at", "tiny.cc", "rb.gy"]);
+const X_HOSTS = new Set(["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "mobile.x.com"]);
+const TELEGRAM_HOSTS = new Set(["t.me", "www.t.me", "telegram.me", "www.telegram.me"]);
+/** Validates and normalises one link. Empty input is valid (every field is optional). */
+export function normalizeUrl(raw, kind = "any") {
+    const s = raw.trim();
+    if (!s)
+        return {};
+    if (s.length > MAX_URL)
+        return { error: `Keep links under ${MAX_URL} characters.` };
+    if (/[\s\u0000-\u001f\u007f\\]/.test(s))
+        return { error: "Links can't contain spaces, backslashes or control characters." };
+    let candidate = s;
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s)?.[1]?.toLowerCase();
+    if (scheme === "http")
+        return { error: "Use a secure https:// link." };
+    if (scheme && scheme !== "https" && !scheme.includes("."))
+        return { error: "Only https:// links are allowed." };
+    if (!scheme || scheme.includes(".")) {
+        if (s.startsWith("/"))
+            return { error: "Enter a full link, like https://example.com." };
+        candidate = `https://${s}`; // "example.com/path" -> https://example.com/path
+    }
+    let url;
+    try {
+        url = new URL(candidate);
+    }
+    catch {
+        return { error: "That isn't a valid link." };
+    }
+    if (url.protocol !== "https:")
+        return { error: "Only https:// links are allowed." };
+    if (url.username || url.password)
+        return { error: "Links can't contain a username or password." };
+    if (url.port)
+        return { error: "Links can't use a custom port." };
+    const host = url.hostname; // lowercased; internationalised names come back as punycode (xn--), so look-alikes show
+    if (host === "localhost" || /^\d+(\.\d+){3}$/.test(host) || host.startsWith("[") || !/\.(xn--[a-z0-9-]+|[a-z]{2,})$/.test(host)) {
+        return { error: "Use a public domain name." };
+    }
+    if (SHORTENERS.has(host))
+        return { error: "Use the final link, not a link shortener." };
+    // A link that carries another link is a redirect waiting to happen (open redirects, tracking hops).
+    let tail = url.search + url.hash;
+    try {
+        tail = decodeURIComponent(tail);
+    }
+    catch {
+        return { error: "That isn't a valid link." };
+    }
+    if (/[a-z][a-z0-9+.-]*:\/\//i.test(tail) || /(^|[?&#=])\/\//.test(tail))
+        return { error: "Links can't contain another link (no redirects)." };
+    if (kind === "x") {
+        if (!X_HOSTS.has(host))
+            return { error: "Use your X profile link, like https://x.com/handle." };
+        if (url.pathname.length < 2)
+            return { error: "Add your handle, like https://x.com/handle." };
+        return { url: `https://x.com${url.pathname}${url.search}` };
+    }
+    if (kind === "telegram") {
+        if (!TELEGRAM_HOSTS.has(host))
+            return { error: "Use a Telegram link, like https://t.me/group." };
+        if (url.pathname.length < 2)
+            return { error: "Add the group or channel, like https://t.me/group." };
+        return { url: `https://t.me${url.pathname}${url.search}` };
+    }
+    return url.href.length > MAX_URL ? { error: `Keep links under ${MAX_URL} characters.` } : { url: url.href };
+}
+/** Labels for extra links: short plain text, no markup or links. */
+export function normalizeLabel(raw) {
+    const s = raw.trim().replace(/\s+/g, " ");
+    if (!s)
+        return { error: "Add a label, like Discord or Docs." };
+    if (s.length > MAX_LABEL)
+        return { error: `Keep labels to ${MAX_LABEL} characters.` };
+    if (!/^[\p{L}\p{N} .&+'()_-]+$/u.test(s))
+        return { error: "Letters, numbers, spaces and . & + ' ( ) _ - only." };
+    return { label: s };
+}
+/** Plain-text description: at most MAX_DESCRIPTION characters and 4 lines, no control characters or markup. */
+export function normalizeDescription(raw) {
+    const s = raw
+        .replace(/\r\n?/g, "\n")
+        .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "")
+        .trim();
+    if (!s)
+        return {};
+    if ([...s].length > MAX_DESCRIPTION)
+        return { error: `Keep it to ${MAX_DESCRIPTION} characters.` };
+    if (s.split("\n").length > 4)
+        return { error: "Keep it to 4 lines." };
+    if (/<[a-z/!]/i.test(s))
+        return { error: "Plain text only, no HTML." };
+    return { description: s };
+}
+export function normalizeImage(v) {
+    if (!v || typeof v !== "object")
+        return undefined;
+    const { cid, mime, sha256 } = v;
+    if (typeof cid !== "string" || !CID.test(cid))
+        return undefined;
+    if (typeof mime !== "string" || !IMAGE_TYPES.includes(mime))
+        return undefined;
+    if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+        return undefined;
+    return { cid, mime, sha256 };
+}
+export function normalizeGraduation(v) {
+    if (!v || typeof v !== "object")
+        return undefined;
+    const { openUsd, targetUsd, hypeUsd } = v;
+    const ok = (n) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 1e12;
+    if (!ok(openUsd) || !ok(targetUsd) || !ok(hypeUsd) || targetUsd <= openUsd)
+        return undefined;
+    return { openUsd, targetUsd, hypeUsd };
+}
+export const hasLinks = (l) => !!(l.website || l.x || l.telegram || l.extra.length || l.description || l.image || l.graduation);
+/** Bytes the metadata takes in the launch transaction (at most MAX_JSON_BYTES). */
+export const metaBytes = (l) => byteLength(toJson(l));
+// Compact on-chain form: short keys, extra links as [label, url] pairs.
+function toJson(l) {
+    const o = { v: 1 };
+    if (l.website)
+        o.w = l.website;
+    if (l.x)
+        o.x = l.x;
+    if (l.telegram)
+        o.t = l.telegram;
+    if (l.extra.length)
+        o.l = l.extra.map((e) => [e.label, e.url]);
+    if (l.description)
+        o.d = l.description;
+    if (l.image)
+        o.i = [l.image.cid, l.image.mime, l.image.sha256];
+    if (l.graduation)
+        o.g = [l.graduation.openUsd, l.graduation.targetUsd, l.graduation.hypeUsd];
+    return JSON.stringify(o);
+}
+const byteLength = (s) => new TextEncoder().encode(s).length;
+const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+/** Calldata suffix for a launch, or undefined when there are no links (the transaction is then unchanged). */
+export function encodeLinks(l) {
+    if (!hasLinks(l))
+        return undefined;
+    const json = new TextEncoder().encode(toJson(l));
+    if (json.length > MAX_JSON_BYTES)
+        throw new Error("links too long");
+    return `0x${toHex(json)}${json.length.toString(16).padStart(4, "0")}${MARKER}`;
+}
+/** Links from a launch transaction's input, re-validated; invalid entries are dropped. Undefined if none. */
+export function decodeLinks(input) {
+    const hex = input.toLowerCase().replace(/^0x/, "");
+    if (!hex.endsWith(MARKER) || hex.length < MARKER.length + 4)
+        return undefined;
+    const len = parseInt(hex.slice(-MARKER.length - 4, -MARKER.length), 16);
+    if (!len || len > MAX_JSON_BYTES)
+        return undefined;
+    const end = hex.length - MARKER.length - 4;
+    const start = end - len * 2;
+    if (start < 0)
+        return undefined;
+    let o;
+    try {
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++)
+            bytes[i] = parseInt(hex.slice(start + i * 2, start + i * 2 + 2), 16);
+        o = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    }
+    catch {
+        return undefined;
+    }
+    if (!o || typeof o !== "object" || o.v !== 1)
+        return undefined;
+    const r = o;
+    const str = (v) => (typeof v === "string" ? v : "");
+    const extra = Array.isArray(r.l)
+        ? r.l.slice(0, MAX_EXTRA_LINKS).flatMap((p) => {
+            if (!Array.isArray(p))
+                return [];
+            const label = normalizeLabel(str(p[0])).label;
+            const url = normalizeUrl(str(p[1]), "any").url;
+            return label && url ? [{ label, url }] : [];
+        })
+        : [];
+    const links = {
+        website: normalizeUrl(str(r.w), "any").url,
+        x: normalizeUrl(str(r.x), "x").url,
+        telegram: normalizeUrl(str(r.t), "telegram").url,
+        extra,
+    };
+    // Optional v1 additions: present only when valid (older launches carry none of them).
+    const description = normalizeDescription(str(r.d)).description;
+    const image = Array.isArray(r.i) ? normalizeImage({ cid: r.i[0], mime: r.i[1], sha256: r.i[2] }) : undefined;
+    const graduation = Array.isArray(r.g) ? normalizeGraduation({ openUsd: r.g[0], targetUsd: r.g[1], hypeUsd: r.g[2] }) : undefined;
+    if (description)
+        links.description = description;
+    if (image)
+        links.image = image;
+    if (graduation)
+        links.graduation = graduation;
+    return hasLinks(links) ? links : undefined;
+}

@@ -1,0 +1,41 @@
+{
+  "name": "mopsy-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for the MOPSY launchpad on Elysium (chain 99901): discovery, launches, quotes, transactions, bonding progress and locks.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/unit.test.ts",
+    "test:live": "node --test --test-concurrency=1 test/live.test.ts",
+    "test:fork": "node --test --test-concurrency=1 test/fork.test.ts",
+    "examples": "node examples/discover.ts && node examples/quote.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mopsyfamily/mopsy-sdk.git"
+  },
+  "homepage": "https://mopsy.family",
+  "peerDependencies": {
+    "viem": "^2.30.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~5.9",
+    "viem": "^2.58.13"
+  }
+}

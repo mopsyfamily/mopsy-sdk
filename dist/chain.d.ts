@@ -11,6 +11,11 @@ export declare const MOPSY: {
     readonly socialFeeVault: "0x501DF02868F7264c6f7Bd15c3BDBdd3ed64dB7F7";
     readonly protocolFeeVault: "0x2c354090d175b35871d32545E629306D95240E7b";
 };
+/**
+ * Standalone TokenLocker: PENDING DEPLOYMENT. Not on Elysium yet, so there is no address. Until it is deployed and
+ * set here, pass the locker address explicitly (`{ locker }`) to the locker functions, for example on a local fork.
+ */
+export declare const TOKEN_LOCKER: Address | undefined;
 /** The hook was created in this block, the factory, curve, locker and vault in the next one. No launch is older. */
 export declare const DEPLOY_BLOCK = 18384260n;
 /** Uniswap v4 on Elysium, and the quote asset. */

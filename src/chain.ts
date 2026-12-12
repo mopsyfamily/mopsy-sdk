@@ -21,6 +21,12 @@ export const MOPSY = {
   protocolFeeVault: "0x2c354090d175b35871d32545E629306D95240E7b",
 } as const satisfies Record<string, Address>;
 
+/**
+ * Standalone TokenLocker: PENDING DEPLOYMENT. Not on Elysium yet, so there is no address. Until it is deployed and
+ * set here, pass the locker address explicitly (`{ locker }`) to the locker functions, for example on a local fork.
+ */
+export const TOKEN_LOCKER: Address | undefined = undefined;
+
 /** The hook was created in this block, the factory, curve, locker and vault in the next one. No launch is older. */
 export const DEPLOY_BLOCK = 18_384_260n;
 

@@ -137,3 +137,52 @@ test("curve buy pays native HYPE as value by default, WHYPE by amount", () => {
   assert.equal(curveBuy({ token, amountIn: 5n, minOut: 1n, deadline: 1n, whype: true }).value, 0n);
   assert.equal(minOut(10_000n, 50), 9_950n);
 });
+
+// ── Standalone TokenLocker (pending deployment) ──
+
+test("locker: vesting math matches TokenLock.vestedAmount", async () => {
+  const { lockerVested, lockerClaimable } = await import("../src/index.ts");
+  const v = { start: 1_000, cliff: 1_250, end: 2_000, total: 1_000n };
+  assert.equal(lockerVested(v, 999), 0n);
+  assert.equal(lockerVested(v, 1_249), 0n); // before the cliff
+  assert.equal(lockerVested(v, 1_250), 250n); // at the cliff: what accrued since start
+  assert.equal(lockerVested(v, 1_500n), 500n);
+  assert.equal(lockerVested(v, 2_000), 1_000n);
+  assert.equal(lockerVested(v, 9_999), 1_000n);
+  const plain = { start: 1_000, cliff: 2_000, end: 2_000, total: 7n };
+  assert.equal(lockerVested(plain, 1_999), 0n);
+  assert.equal(lockerVested(plain, 2_000), 7n);
+  assert.equal(lockerClaimable({ ...v, claimed: 300n }, 1_500), 200n);
+});
+
+test("locker: builders approve then lock, need an explicit address until deployed", async () => {
+  const { TOKEN_LOCKER, lockTokens, createVesting, claimLock, claimLockRewards, sweepLock, tokenLockerAbi, tokenLockAbi, erc20Abi } = await import(
+    "../src/index.ts"
+  );
+  assert.equal(TOKEN_LOCKER, undefined);
+  const token: Address = "0x1111111111111111111111111111111111111111";
+  const ben: Address = "0x2222222222222222222222222222222222222222";
+  const locker: Address = "0x3333333333333333333333333333333333333333";
+  assert.throws(() => lockTokens({ token, beneficiary: ben, amount: 5n, unlockTime: 2_000 }), /pending deployment/);
+
+  const [ap, lk] = lockTokens({ token, beneficiary: ben, amount: 5n, unlockTime: 2_000n }, { locker });
+  assert.equal(ap.to, token);
+  assert.deepEqual(decodeFunctionData({ abi: erc20Abi, data: ap.data }).args, [locker, 5n]);
+  assert.equal(lk.to, locker);
+  const d = decodeFunctionData({ abi: tokenLockerAbi, data: lk.data });
+  assert.equal(d.functionName, "lockTokens");
+  assert.deepEqual(d.args, [token, ben, 5n, 2_000]);
+
+  const [, vs] = createVesting({ token, beneficiary: ben, amount: 9n, start: 1, cliff: 2, end: 3 }, { locker });
+  const dv = decodeFunctionData({ abi: tokenLockerAbi, data: vs.data });
+  assert.equal(dv.functionName, "createVesting");
+  assert.deepEqual(dv.args, [token, ben, 9n, 1, 2, 3]);
+
+  const lock: Address = "0x4444444444444444444444444444444444444444";
+  assert.equal(decodeFunctionData({ abi: tokenLockAbi, data: claimLock(lock).data }).functionName, "claim");
+  assert.equal(decodeFunctionData({ abi: tokenLockAbi, data: claimLockRewards(lock).data }).functionName, "claimRewards");
+  const sw = decodeFunctionData({ abi: tokenLockAbi, data: sweepLock(lock, WHYPE).data });
+  assert.equal(sw.functionName, "sweep");
+  assert.deepEqual(sw.args, [WHYPE]);
+  assert.equal(claimLock(lock).to, lock);
+});

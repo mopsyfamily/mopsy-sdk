@@ -102,6 +102,29 @@ and `node examples/quote.ts <token>`.
 Also exported: every MOPSY ABI, `MOPSY` and `UNISWAP` addresses, `elysium` (a viem chain), the curve math as
 `bonding.*`, and `encodeLinks` / `decodeLinks` for launch metadata.
 
+## Token locks (pending deployment)
+
+The standalone TokenLocker locks or linearly vests any ERC-20 on Elysium, MOPSY launches included, before or after a
+launch. It is ownerless and charges no fee; each lock is its own contract that only its beneficiary can claim from,
+on schedule. Locked MOPSY tokens keep earning holder rewards for the beneficiary.
+
+**It is not deployed yet.** `TOKEN_LOCKER` is `undefined` until it is live, and nothing in this section reads mainnet
+by default: pass the locker address yourself (`{ locker }`), for example one deployed on a local fork.
+
+```ts
+import { lockTokens, createVesting, getLockerLocksBy, lockerClaimable, claimLock } from "mopsy-sdk";
+
+const [approveTx, lockTx] = lockTokens({ token, beneficiary, amount, unlockTime }, { locker });
+const vest = createVesting({ token, beneficiary, amount, start, cliff, end }, { locker }); // [approve, createVesting]
+const mine = await getLockerLocksBy(client, { beneficiary }, { locker });
+const now = (await client.getBlock()).timestamp;
+for (const l of mine) if (lockerClaimable(l, now) > 0n) await wallet.sendTransaction(claimLock(l.lock));
+```
+
+Also: `claimLockRewards(lock)` and `sweepLock(lock, asset)` forward holder rewards to the beneficiary;
+`getLockerLock`, `getLockerLocks(from, count)`, `getLockerLockCount` and `lockerVested` read state.
+The launch-time locks of the VestingVault (`getLocks`, `releaseLock`) are live and unchanged.
+
 ## Things to know
 
 - **Simulate before sending.** `checkLaunchParams` covers the factory's rules, but the contracts are the authority.

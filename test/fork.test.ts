@@ -32,8 +32,9 @@ import {
 
 const url = process.env.ANVIL_RPC_URL;
 const creator: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"; // Anvil's first default account (public test key)
-const client = url ? createTestClient({ chain: elysium, mode: "anvil", transport: http(url) }).extend(publicActions) : undefined;
-const wallet = url ? createWalletClient({ chain: elysium, account: creator, transport: http(url) }) : undefined;
+// A fork fetches mainnet state on first touch: allow slow first calls.
+const client = url ? createTestClient({ chain: elysium, mode: "anvil", transport: http(url, { timeout: 120_000 }) }).extend(publicActions) : undefined;
+const wallet = url ? createWalletClient({ chain: elysium, account: creator, transport: http(url, { timeout: 120_000 }) }) : undefined;
 
 async function send(t: TxRequest) {
   const hash = await wallet!.sendTransaction({ ...t, account: creator, chain: elysium });

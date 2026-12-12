@@ -1,7 +1,9 @@
 // End to end on a local Anvil fork of Elysium mainnet: launches, trades, a token lock and its release, all built by
 // the SDK and sent from Anvil's public test account. Nothing reaches mainnet. Run with ANVIL_RPC_URL set, e.g.
-//   anvil --fork-url https://rpc.elysium.kinetiq.xyz --chain-id 99901 --block-time 1
+//   anvil --fork-url https://rpc.elysium.kinetiq.xyz --fork-block-number 20126195 --chain-id 99901 --block-time 1
 //   ANVIL_RPC_URL=http://127.0.0.1:8545 npm run test:fork
+// The fork is pinned to a block one hour after a bonding-reference update, so bonding launches are open whatever the
+// reference's state on mainnet today. test/reference.test.ts checks the live reference separately.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTestClient, createWalletClient, http, parseEther, parseEventLogs, publicActions, zeroAddress, type Address, type Hex } from "viem";
@@ -31,6 +33,7 @@ import {
 } from "../src/index.ts";
 
 const url = process.env.ANVIL_RPC_URL;
+const FORK_BLOCK = 20_126_195n; // 2026-12-08 14:42:19 UTC; the reference was set at 13:42:19 and holds for 7 days
 const creator: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"; // Anvil's first default account (public test key)
 // A fork fetches mainnet state on first touch: allow slow first calls.
 const client = url ? createTestClient({ chain: elysium, mode: "anvil", transport: http(url, { timeout: 120_000 }) }).extend(publicActions) : undefined;
@@ -65,7 +68,13 @@ const base = (symbol: string): LaunchParams => ({
   minTokensOut: 0n,
 });
 
-test("bonding launch, then a curve buy that moves the progress", { skip: !url && "ANVIL_RPC_URL not set" }, async (t) => {
+test("the fork is pinned to the reference block", { skip: !url && "ANVIL_RPC_URL not set" }, async () => {
+  const info = (await client!.request({ method: "anvil_nodeInfo" } as never)) as { forkConfig?: { forkBlockNumber?: number } };
+  assert.equal(BigInt(info.forkConfig?.forkBlockNumber ?? 0), FORK_BLOCK, `start Anvil with --fork-block-number ${FORK_BLOCK}`);
+});
+
+// Runs before the Direct test, which moves the fork's clock 90 days on.
+test("bonding launch, then a curve buy that moves the progress", { skip: !url && "ANVIL_RPC_URL not set" }, async () => {
   // On Elysium mainnet Anvil's public test accounts carry EIP-7702 delegations: clear them on the fork.
   await client!.setCode({ address: creator, bytecode: "0x" });
   await client!.setBalance({ address: creator, value: parseEther("100") });
@@ -75,7 +84,7 @@ test("bonding launch, then a curve buy that moves the progress", { skip: !url &&
     client!.readContract({ address: MOPSY.factory, abi: fairLaunchFactoryAbi, functionName: "REF_MAX_AGE" }),
   ]);
   const now = (await client!.getBlock()).timestamp;
-  if (now > BigInt(updatedAt) + maxAge) return t.skip("the factory's bonding reference is stale on mainnet: bonding launches are paused");
+  assert.ok(now <= BigInt(updatedAt) + maxAge, `the bonding reference is stale at this block: fork from block ${FORK_BLOCK}`);
   const p = { ...base("SDKB"), lockBps: 0, lockDuration: 0 };
   assert.deepEqual(checkLaunchParams(p, "bonding"), []);
   const { token } = launched((await send(buildLaunchBonding(p, refBounds(ref)))).logs);

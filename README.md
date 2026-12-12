@@ -119,12 +119,25 @@ Also exported: every MOPSY ABI, `MOPSY` and `UNISWAP` addresses, `elysium` (a vi
 npm test            # offline: curve math against the contract's test vector, metadata, launch checks, calldata
 npm run test:live   # read-only against Elysium mainnet, simulated with eth_call
 npm run test:fork   # on a local Anvil fork: launch, trade, lock, release (needs ANVIL_RPC_URL)
+npm run test:reference  # is the bonding reference on mainnet fresh today?
 ```
 
 The live tests check that the SDK's curve quotes equal `BondingCurve.quoteBuy` and `quoteSell` to the wei. They also
-simulate curve and pool buys built by the SDK at exactly the quoted output, and check that one wei more reverts. The
-fork tests send real transactions to a local fork only: a bonding launch and a curve buy, then a Direct launch with a
-90-day lock of the creator's buy. They trade in its pool, move time forward and release the lock. CI runs all three.
+simulate curve and pool buys built by the SDK at exactly the quoted output, and check that one wei more reverts.
+
+The fork tests send real transactions to a local fork only: a bonding launch and a curve buy, then a Direct launch with
+a 90-day lock of the creator's buy. They trade in its pool, move time forward and release the lock. The fork is pinned
+to block 20,126,195, an hour after a bonding-reference update, so the results don't depend on the reference's state
+today:
+
+```sh
+anvil --fork-url https://rpc.elysium.kinetiq.xyz --fork-block-number 20126195 --chain-id 99901 --block-time 1
+ANVIL_RPC_URL=http://127.0.0.1:8545 npm run test:fork
+```
+
+Bonding launches need a reference start market cap no older than 7 days, which the owner renews on chain.
+`test:reference` reports whether that holds on mainnet now; it fails while bonding launches are paused. CI runs every
+suite; the reference check is the one job that isn't required to merge.
 
 ## MOPSY repositories
 

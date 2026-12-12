@@ -22,6 +22,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/unit.test.ts",
     "test:live": "node --test --test-concurrency=1 test/live.test.ts",
+    "test:reference": "node --test test/reference.test.ts",
     "test:fork": "node --test --test-concurrency=1 test/fork.test.ts",
     "examples": "node examples/discover.ts && node examples/quote.ts"
   },

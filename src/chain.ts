@@ -22,10 +22,12 @@ export const MOPSY = {
 } as const satisfies Record<string, Address>;
 
 /**
- * Standalone TokenLocker: PENDING DEPLOYMENT. Not on Elysium yet, so there is no address. Until it is deployed and
- * set here, pass the locker address explicitly (`{ locker }`) to the locker functions, for example on a local fork.
+ * Standalone TokenLocker on Elysium (deployed in block 23,535,503; bytecode verified against its source). Locks are
+ * clones of TOKEN_LOCKER_IMPLEMENTATION. The locker functions use it unless given another address (`{ locker }`).
  */
-export const TOKEN_LOCKER: Address | undefined = undefined;
+export const TOKEN_LOCKER: Address = "0x4189914ddb43e4C8377742aBF400ff7F2818C321";
+export const TOKEN_LOCKER_IMPLEMENTATION: Address = "0xBfCF095aad821AFdD390a245e1da07a6E034211C";
+export const TOKEN_LOCKER_BLOCK = 23_535_503n;
 
 /** The hook was created in this block, the factory, curve, locker and vault in the next one. No launch is older. */
 export const DEPLOY_BLOCK = 18_384_260n;

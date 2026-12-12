@@ -4,12 +4,7 @@ import { TOKEN_LOCKER } from "./chain.js";
 import { approve } from "./tx.js";
 /** TokenLocker.MAX_LOCK, in seconds: the latest end is 1460 days after creation. */
 export const LOCKER_MAX_LOCK = 1460n * 86400n;
-function lockerOf(o) {
-    const a = o?.locker ?? TOKEN_LOCKER;
-    if (!a)
-        throw new Error("TokenLocker is pending deployment: pass { locker } explicitly");
-    return a;
-}
+const lockerOf = (o) => o?.locker ?? TOKEN_LOCKER;
 /** TokenLock.vestedAmount: nothing before the cliff, everything at the end, linear from start to end between. */
 export function lockerVested(l, now) {
     const t = Number(now);

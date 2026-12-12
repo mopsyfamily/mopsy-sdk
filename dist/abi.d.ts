@@ -4825,7 +4825,7 @@ export declare const protocolFeeVaultAbi: readonly [{
     readonly stateMutability: "view";
     readonly type: "function";
 }];
-/** TokenLocker (standalone locker: pending deployment, see TOKEN_LOCKER) */
+/** TokenLocker (standalone locker, TOKEN_LOCKER) */
 export declare const tokenLockerAbi: readonly [{
     readonly type: "constructor";
     readonly inputs: readonly [];

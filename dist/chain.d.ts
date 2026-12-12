@@ -12,10 +12,12 @@ export declare const MOPSY: {
     readonly protocolFeeVault: "0x2c354090d175b35871d32545E629306D95240E7b";
 };
 /**
- * Standalone TokenLocker: PENDING DEPLOYMENT. Not on Elysium yet, so there is no address. Until it is deployed and
- * set here, pass the locker address explicitly (`{ locker }`) to the locker functions, for example on a local fork.
+ * Standalone TokenLocker on Elysium (deployed in block 23,535,503; bytecode verified against its source). Locks are
+ * clones of TOKEN_LOCKER_IMPLEMENTATION. The locker functions use it unless given another address (`{ locker }`).
  */
-export declare const TOKEN_LOCKER: Address | undefined;
+export declare const TOKEN_LOCKER: Address;
+export declare const TOKEN_LOCKER_IMPLEMENTATION: Address;
+export declare const TOKEN_LOCKER_BLOCK = 23535503n;
 /** The hook was created in this block, the factory, curve, locker and vault in the next one. No launch is older. */
 export declare const DEPLOY_BLOCK = 18384260n;
 /** Uniswap v4 on Elysium, and the quote asset. */

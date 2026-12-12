@@ -5,6 +5,10 @@ import { test } from "node:test";
 import { createPublicClient, decodeFunctionResult, http, parseEther, type Address } from "viem";
 import {
   HIDDEN_LAUNCHES,
+  TOKEN_LOCKER,
+  TOKEN_LOCKER_IMPLEMENTATION,
+  tokenLockAbi,
+  tokenLockerAbi,
   WHYPE,
   bonding,
   bondingCurveAbi,
@@ -127,4 +131,13 @@ test("locks: every launch lock is found for its creator", async () => {
     assert.equal(lock.end, l.lockUntil);
   }
   assert.deepEqual(await getLocks(client, sim), []);
+});
+
+test("token locker: the deployed locker and its implementation are wired as built", async () => {
+  const read = (address: Address, abi: typeof tokenLockerAbi | typeof tokenLockAbi, functionName: string) =>
+    client.readContract({ address, abi, functionName } as never) as Promise<unknown>;
+  assert.equal(await read(TOKEN_LOCKER, tokenLockerAbi, "implementation"), TOKEN_LOCKER_IMPLEMENTATION);
+  assert.equal(await read(TOKEN_LOCKER, tokenLockerAbi, "MAX_LOCK"), 1460n * 86_400n);
+  assert.equal(await read(TOKEN_LOCKER_IMPLEMENTATION, tokenLockAbi, "locker"), TOKEN_LOCKER);
+  assert.equal(await read(TOKEN_LOCKER_IMPLEMENTATION, tokenLockAbi, "token"), "0x0000000000000000000000000000000000000001");
 });

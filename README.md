@@ -102,21 +102,27 @@ and `node examples/quote.ts <token>`.
 Also exported: every MOPSY ABI, `MOPSY` and `UNISWAP` addresses, `elysium` (a viem chain), the curve math as
 `bonding.*`, and `encodeLinks` / `decodeLinks` for launch metadata.
 
-## Token locks (pending deployment)
+## Token locks
 
 The standalone TokenLocker locks or linearly vests any ERC-20 on Elysium, MOPSY launches included, before or after a
 launch. It is ownerless and charges no fee; each lock is its own contract that only its beneficiary can claim from,
 on schedule. Locked MOPSY tokens keep earning holder rewards for the beneficiary.
 
-**It is not deployed yet.** `TOKEN_LOCKER` is `undefined` until it is live, and nothing in this section reads mainnet
-by default: pass the locker address yourself (`{ locker }`), for example one deployed on a local fork.
+Deployed on Elysium in block 23,535,503 and source-verified on the explorer:
+
+| Contract | Address |
+|---|---|
+| TokenLocker (`TOKEN_LOCKER`) | `0x4189914ddb43e4C8377742aBF400ff7F2818C321` |
+| TokenLock implementation (`TOKEN_LOCKER_IMPLEMENTATION`) | `0xBfCF095aad821AFdD390a245e1da07a6E034211C` |
+
+Every function below uses `TOKEN_LOCKER`; pass `{ locker }` to target another deployment, such as one on a local fork.
 
 ```ts
 import { lockTokens, createVesting, getLockerLocksBy, lockerClaimable, claimLock } from "mopsy-sdk";
 
-const [approveTx, lockTx] = lockTokens({ token, beneficiary, amount, unlockTime }, { locker });
-const vest = createVesting({ token, beneficiary, amount, start, cliff, end }, { locker }); // [approve, createVesting]
-const mine = await getLockerLocksBy(client, { beneficiary }, { locker });
+const [approveTx, lockTx] = lockTokens({ token, beneficiary, amount, unlockTime });
+const vest = createVesting({ token, beneficiary, amount, start, cliff, end }); // [approve, createVesting]
+const mine = await getLockerLocksBy(client, { beneficiary });
 const now = (await client.getBlock()).timestamp;
 for (const l of mine) if (lockerClaimable(l, now) > 0n) await wallet.sendTransaction(claimLock(l.lock));
 ```

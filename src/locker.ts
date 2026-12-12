@@ -5,18 +5,14 @@ import { approve, type TxRequest } from "./tx.ts";
 
 // Standalone TokenLocker: lock or linearly vest any ERC-20, before or after a launch. Ownerless, no fees. Each lock
 // is its own contract (an EIP-1167 clone) that only its beneficiary can claim from, on schedule.
-// PENDING DEPLOYMENT: TOKEN_LOCKER is undefined until the locker is on Elysium; pass `locker` meanwhile.
+// Every function uses the deployed TOKEN_LOCKER unless given `{ locker }` (a local fork, for example).
 
 export type LockerOpts = { locker?: Address };
 
 /** TokenLocker.MAX_LOCK, in seconds: the latest end is 1460 days after creation. */
 export const LOCKER_MAX_LOCK = 1460n * 86_400n;
 
-function lockerOf(o?: LockerOpts): Address {
-  const a = o?.locker ?? TOKEN_LOCKER;
-  if (!a) throw new Error("TokenLocker is pending deployment: pass { locker } explicitly");
-  return a;
-}
+const lockerOf = (o?: LockerOpts): Address => o?.locker ?? TOKEN_LOCKER;
 
 /** TokenLocker.getLock(id): the lock contract, its terms and progress. Times are unix seconds. */
 export type LockerLock = {

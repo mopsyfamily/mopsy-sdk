@@ -138,7 +138,7 @@ test("curve buy pays native HYPE as value by default, WHYPE by amount", () => {
   assert.equal(minOut(10_000n, 50), 9_950n);
 });
 
-// ── Standalone TokenLocker (pending deployment) ──
+// ── Standalone TokenLocker ──
 
 test("locker: vesting math matches TokenLock.vestedAmount", async () => {
   const { lockerVested, lockerClaimable } = await import("../src/index.ts");
@@ -155,15 +155,17 @@ test("locker: vesting math matches TokenLock.vestedAmount", async () => {
   assert.equal(lockerClaimable({ ...v, claimed: 300n }, 1_500), 200n);
 });
 
-test("locker: builders approve then lock, need an explicit address until deployed", async () => {
+test("locker: builders approve then lock, on the deployed locker unless told otherwise", async () => {
   const { TOKEN_LOCKER, lockTokens, createVesting, claimLock, claimLockRewards, sweepLock, tokenLockerAbi, tokenLockAbi, erc20Abi } = await import(
     "../src/index.ts"
   );
-  assert.equal(TOKEN_LOCKER, undefined);
+  assert.equal(TOKEN_LOCKER, "0x4189914ddb43e4C8377742aBF400ff7F2818C321");
   const token: Address = "0x1111111111111111111111111111111111111111";
   const ben: Address = "0x2222222222222222222222222222222222222222";
   const locker: Address = "0x3333333333333333333333333333333333333333";
-  assert.throws(() => lockTokens({ token, beneficiary: ben, amount: 5n, unlockTime: 2_000 }), /pending deployment/);
+  const [apDefault, lkDefault] = lockTokens({ token, beneficiary: ben, amount: 5n, unlockTime: 2_000 });
+  assert.equal(lkDefault.to, TOKEN_LOCKER);
+  assert.deepEqual(decodeFunctionData({ abi: erc20Abi, data: apDefault.data }).args, [TOKEN_LOCKER, 5n]);
 
   const [ap, lk] = lockTokens({ token, beneficiary: ben, amount: 5n, unlockTime: 2_000n }, { locker });
   assert.equal(ap.to, token);

@@ -289,3 +289,32 @@ test("V3 route: WHYPE → MOPSY (V2 hook) → TOKEN (V3 hook), as the fork tests
   assert.equal(decodeFunctionData({ abi: universalRouterAbi, data: n.data }).args[0], "0x0b10"); // WRAP_ETH, V4_SWAP
   assert.throws(() => routeSwapExactIn(token, { side: "sell", amountIn: 1n, minOut: 1n, deadline: 1n, native: true }, { hook: hookV3 }), /native HYPE out/);
 });
+
+test("V3 sell for native HYPE: exact-out TOKEN → MOPSY → WHYPE, take to the router, unwrap and transfer exactly hypeOut", async () => {
+  const { routeSellForHype } = await import("../src/index.ts");
+  const t = routeSellForHype(token, { hypeOut: 3n * 10n ** 16n, maxIn: 5n * 10n ** 20n, deadline: 2_000_000_000n }, { hook: hookV3 });
+  assert.equal(t.to, UNISWAP.universalRouter);
+  assert.equal(t.value, 0n);
+  const d = decodeFunctionData({ abi: universalRouterAbi, data: t.data });
+  assert.equal(d.args[0], "0x100c05"); // V4_SWAP, UNWRAP_WETH, TRANSFER
+  assert.equal(d.args[2], 2_000_000_000n);
+  const [v4, unwrap, transfer] = d.args[1];
+  const [actions, params] = decodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], v4);
+  assert.equal(actions, "0x090c0e"); // SWAP_EXACT_OUT, SETTLE_ALL, TAKE
+  const [ep] = decodeAbiParameters(
+    [{ type: "tuple", components: [{ name: "currencyOut", type: "address" }, { name: "path", type: "tuple[]", components: [{ name: "intermediateCurrency", type: "address" }, { name: "fee", type: "uint24" }, { name: "tickSpacing", type: "int24" }, { name: "hooks", type: "address" }, { name: "hookData", type: "bytes" }] }, { name: "minHopPriceX36", type: "uint256[]" }, { name: "amountOut", type: "uint128" }, { name: "amountInMaximum", type: "uint128" }] }],
+    params[0],
+  );
+  assert.equal(ep.currencyOut, WHYPE);
+  // Each hop names its input: TOKEN through the V3 pool, then MOPSY through the MOPSY/WHYPE pool.
+  assert.deepEqual(ep.path.map((h) => [h.intermediateCurrency, h.fee, h.tickSpacing, h.hooks, h.hookData]), [[token, 10_000, 200, hookV3, "0x"], [MOPSY_TOKEN, 10_000, 200, MOPSY.hook, "0x"]]);
+  assert.deepEqual(ep.minHopPriceX36, []);
+  assert.equal(ep.amountOut, 3n * 10n ** 16n);
+  assert.equal(ep.amountInMaximum, 5n * 10n ** 20n);
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "uint256" }], params[1]), [token, 5n * 10n ** 20n]); // SETTLE_ALL
+  const ADDRESS_THIS = "0x0000000000000000000000000000000000000002";
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], params[2]), [WHYPE, ADDRESS_THIS, 3n * 10n ** 16n]); // TAKE to the router
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "uint256" }], unwrap), [ADDRESS_THIS, 3n * 10n ** 16n]); // unwrap into the router
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], transfer), [zeroAddress, "0x0000000000000000000000000000000000000001", 3n * 10n ** 16n]); // exactly hypeOut to the sender
+  assert.throws(() => routeSellForHype(token, { hypeOut: 1n, maxIn: 1n, deadline: 1n }), /MOPSY V3 is not deployed/);
+});

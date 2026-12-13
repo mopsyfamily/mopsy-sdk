@@ -3,7 +3,7 @@ import { bondingCurveV3Abi, fairLaunchFactoryV3Abi, universalRouterAbi } from ".
 import { MOPSY, MOPSY_TOKEN, MOPSY_V3, UNISWAP, WHYPE } from "./chain.ts";
 import { checkLaunchParams, type LaunchMode, type LaunchParams } from "./launch.ts";
 import { encodeLinks, type TokenLinks } from "./metadata.ts";
-import { LP_FEE, TICK_SPACING, exactInPathSwap, poolKey, startTickFor, type PathKey } from "./pool.ts";
+import { LP_FEE, TICK_SPACING, exactInPathSwap, nativeSellPathSwap, poolKey, startTickFor, type PathKey } from "./pool.ts";
 import { approve, type TxRequest } from "./tx.ts";
 
 // MOPSY V3: TOKEN/MOPSY launches, from a second factory, curve and hook. Every V3 launch is quoted in the official
@@ -91,10 +91,21 @@ export function routeSwapExactIn(
   a: { side: "buy" | "sell"; amountIn: bigint; minOut: bigint; deadline: bigint; native?: boolean },
   o: V3Opts = {},
 ): TxRequest {
-  if (a.native && a.side === "sell") throw new Error("native HYPE out is not supported: a sell pays WHYPE");
+  if (a.native && a.side === "sell") throw new Error("native HYPE out is not supported here: use routeSellForHype");
   const native = !!a.native;
   const r = mopsyRoute(token, a.side, o);
   const s = exactInPathSwap(r.currencyIn, r.path, a.amountIn, a.minOut, native);
   const data: Hex = encodeFunctionData({ abi: universalRouterAbi, functionName: "execute", args: [s.commands, s.inputs, a.deadline] });
   return { to: UNISWAP.universalRouter, data, value: native ? a.amountIn : 0n };
+}
+
+/**
+ * Sell TOKEN → MOPSY → WHYPE for native HYPE, exact-out: the seller receives exactly `hypeOut` HYPE and sells at most
+ * `maxIn` tokens. Take `hypeOut` from the V4 Quoter's `quoteExactInput` on mopsyRoute(token, "sell") for the tokens on
+ * offer, minus slippage, and `maxIn` as those tokens. No value; needs the routerApprovals for the token.
+ */
+export function routeSellForHype(token: Address, a: { hypeOut: bigint; maxIn: bigint; deadline: bigint }, o: V3Opts = {}): TxRequest {
+  const s = nativeSellPathSwap(token, mopsyRoute(token, "sell", o).path, a.hypeOut, a.maxIn);
+  const data: Hex = encodeFunctionData({ abi: universalRouterAbi, functionName: "execute", args: [s.commands, s.inputs, a.deadline] });
+  return { to: UNISWAP.universalRouter, data, value: 0n };
 }

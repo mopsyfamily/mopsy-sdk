@@ -182,3 +182,42 @@ export function exactInPathSwap(currencyIn, path, amountIn, minOut, wrapNative =
         inputs: [recipientAmount(ADDRESS_THIS, amountIn), v4Input([SWAP_EXACT_IN, SETTLE, TAKE_ALL], params)],
     };
 }
+const SWAP_EXACT_OUT = 0x09;
+const exactOutParams = [
+    {
+        type: "tuple",
+        components: [
+            { name: "currencyOut", type: "address" },
+            { ...exactInParams[0].components[1] },
+            { name: "minHopPriceX36", type: "uint256[]" },
+            { name: "amountOut", type: "uint128" },
+            { name: "amountInMaximum", type: "uint128" },
+        ],
+    },
+];
+/** An exact-in path re-keyed for exact-out (router and quoter): hop i names its input currency, not its output. */
+export const exactOutPath = (tokenIn, path) => path.map((h, i) => ({ ...h, intermediateCurrency: i === 0 ? tokenIn : path[i - 1].intermediateCurrency }));
+/**
+ * Sell `tokenIn` along an exact-in `path` ending in WHYPE for native HYPE, exact-out like nativeSellSwap: the seller
+ * receives exactly `hypeOut` HYPE and sells at most `maxIn` tokens (the slippage limit). The WHYPE out is taken to the
+ * router, unwrapped into the router itself, and exactly `hypeOut` is TRANSFERred, so WHYPE or HYPE already sitting in
+ * the router can never reach the seller.
+ */
+export function nativeSellPathSwap(tokenIn, path, hypeOut, maxIn) {
+    if (path.length === 0)
+        throw new Error("empty path");
+    const whype = path[path.length - 1].intermediateCurrency;
+    const params = [
+        encodeAbiParameters(exactOutParams, [{ currencyOut: whype, path: exactOutPath(tokenIn, path), minHopPriceX36: [], amountOut: hypeOut, amountInMaximum: maxIn }]),
+        recipientAmount(tokenIn, maxIn), // SETTLE_ALL: the debt, at most maxIn
+        encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], [whype, ADDRESS_THIS, hypeOut]),
+    ];
+    return {
+        commands: encodePacked(["uint8", "uint8", "uint8"], [V4_SWAP, UNWRAP_WETH, TRANSFER]),
+        inputs: [
+            v4Input([SWAP_EXACT_OUT, SETTLE_ALL, TAKE], params),
+            recipientAmount(ADDRESS_THIS, hypeOut), // unwrap into the router itself
+            encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], [NATIVE, MSG_SENDER, hypeOut]),
+        ],
+    };
+}

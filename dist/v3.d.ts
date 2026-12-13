@@ -81,3 +81,13 @@ export declare function routeSwapExactIn(token: Address, a: {
     deadline: bigint;
     native?: boolean;
 }, o?: V3Opts): TxRequest;
+/**
+ * Sell TOKEN → MOPSY → WHYPE for native HYPE, exact-out: the seller receives exactly `hypeOut` HYPE and sells at most
+ * `maxIn` tokens. Take `hypeOut` from the V4 Quoter's `quoteExactInput` on mopsyRoute(token, "sell") for the tokens on
+ * offer, minus slippage, and `maxIn` as those tokens. No value; needs the routerApprovals for the token.
+ */
+export declare function routeSellForHype(token: Address, a: {
+    hypeOut: bigint;
+    maxIn: bigint;
+    deadline: bigint;
+}, o?: V3Opts): TxRequest;

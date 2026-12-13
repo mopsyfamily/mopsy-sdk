@@ -3,7 +3,7 @@ import { bondingCurveV3Abi, fairLaunchFactoryV3Abi, universalRouterAbi } from ".
 import { MOPSY, MOPSY_TOKEN, MOPSY_V3, UNISWAP, WHYPE } from "./chain.js";
 import { checkLaunchParams } from "./launch.js";
 import { encodeLinks } from "./metadata.js";
-import { LP_FEE, TICK_SPACING, exactInPathSwap, poolKey, startTickFor } from "./pool.js";
+import { LP_FEE, TICK_SPACING, exactInPathSwap, nativeSellPathSwap, poolKey, startTickFor } from "./pool.js";
 import { approve } from "./tx.js";
 function v3(kind, given) {
     const a = given ?? MOPSY_V3[kind];
@@ -70,10 +70,20 @@ export function mopsyRoute(token, side, o = {}) {
  */
 export function routeSwapExactIn(token, a, o = {}) {
     if (a.native && a.side === "sell")
-        throw new Error("native HYPE out is not supported: a sell pays WHYPE");
+        throw new Error("native HYPE out is not supported here: use routeSellForHype");
     const native = !!a.native;
     const r = mopsyRoute(token, a.side, o);
     const s = exactInPathSwap(r.currencyIn, r.path, a.amountIn, a.minOut, native);
     const data = encodeFunctionData({ abi: universalRouterAbi, functionName: "execute", args: [s.commands, s.inputs, a.deadline] });
     return { to: UNISWAP.universalRouter, data, value: native ? a.amountIn : 0n };
+}
+/**
+ * Sell TOKEN → MOPSY → WHYPE for native HYPE, exact-out: the seller receives exactly `hypeOut` HYPE and sells at most
+ * `maxIn` tokens. Take `hypeOut` from the V4 Quoter's `quoteExactInput` on mopsyRoute(token, "sell") for the tokens on
+ * offer, minus slippage, and `maxIn` as those tokens. No value; needs the routerApprovals for the token.
+ */
+export function routeSellForHype(token, a, o = {}) {
+    const s = nativeSellPathSwap(token, mopsyRoute(token, "sell", o).path, a.hypeOut, a.maxIn);
+    const data = encodeFunctionData({ abi: universalRouterAbi, functionName: "execute", args: [s.commands, s.inputs, a.deadline] });
+    return { to: UNISWAP.universalRouter, data, value: 0n };
 }

@@ -60,3 +60,15 @@ export declare function exactInPathSwap(currencyIn: Address, path: PathKey[], am
     commands: `0x${string}`;
     inputs: `0x${string}`[];
 };
+/** An exact-in path re-keyed for exact-out (router and quoter): hop i names its input currency, not its output. */
+export declare const exactOutPath: (tokenIn: Address, path: PathKey[]) => PathKey[];
+/**
+ * Sell `tokenIn` along an exact-in `path` ending in WHYPE for native HYPE, exact-out like nativeSellSwap: the seller
+ * receives exactly `hypeOut` HYPE and sells at most `maxIn` tokens (the slippage limit). The WHYPE out is taken to the
+ * router, unwrapped into the router itself, and exactly `hypeOut` is TRANSFERred, so WHYPE or HYPE already sitting in
+ * the router can never reach the seller.
+ */
+export declare function nativeSellPathSwap(tokenIn: Address, path: PathKey[], hypeOut: bigint, maxIn: bigint): {
+    commands: `0x${string}`;
+    inputs: `0x${string}`[];
+};

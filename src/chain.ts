@@ -29,6 +29,19 @@ export const TOKEN_LOCKER: Address = "0x4189914ddb43e4C8377742aBF400ff7F2818C321
 export const TOKEN_LOCKER_IMPLEMENTATION: Address = "0xBfCF095aad821AFdD390a245e1da07a6E034211C";
 export const TOKEN_LOCKER_BLOCK = 23_535_503n;
 
+/** The official MOPSY token (a V2 launch, 18 decimals): the quote of every V3 launch. */
+export const MOPSY_TOKEN: Address = "0xaFe6A9a6a55Bc0E8712d77414892422cB16DAC0F";
+
+/** Treasury Safe: receives protocol revenue (V3: in MOPSY, through the ProtocolFeeVault, and V3 LP fees directly). */
+export const TREASURY_SAFE: Address = "0xe6F196fB4f618eB9F951c9E60Edf8662c2Ead843";
+
+/**
+ * MOPSY V3 (TOKEN/MOPSY launches). NOT DEPLOYED: every address is undefined until V3 is on Elysium, and the V3
+ * functions throw "MOPSY V3 is not deployed" unless given addresses explicitly (`{ factory }`, `{ curve }`, `{ hook }`).
+ * The ProtocolFeeVault and TokenLocker are shared with V2.
+ */
+export const MOPSY_V3: Partial<Record<"factory" | "hook" | "bondingCurve" | "lpLocker" | "vestingVault" | "socialFeeVault", Address>> = {};
+
 /** The hook was created in this block, the factory, curve, locker and vault in the next one. No launch is older. */
 export const DEPLOY_BLOCK = 18_384_260n;
 

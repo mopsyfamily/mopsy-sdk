@@ -145,3 +145,57 @@ export function nativeSellSwap(key: ReturnType<typeof poolKey>, zeroForOne: bool
     ],
   };
 }
+
+// ── Multi-hop (MOPSY V3 routes, e.g. WHYPE → MOPSY → TOKEN): v4 PathKeys and SWAP_EXACT_IN ──
+
+const SWAP_EXACT_IN = 0x07;
+
+/** v4-periphery PathKey: the next currency of a route and the pool that reaches it. */
+export type PathKey = { intermediateCurrency: Address; fee: number; tickSpacing: number; hooks: Address; hookData: Hex };
+
+const exactInParams = [
+  {
+    type: "tuple",
+    components: [
+      { name: "currencyIn", type: "address" },
+      {
+        name: "path",
+        type: "tuple[]",
+        components: [
+          { name: "intermediateCurrency", type: "address" },
+          { name: "fee", type: "uint24" },
+          { name: "tickSpacing", type: "int24" },
+          { name: "hooks", type: "address" },
+          { name: "hookData", type: "bytes" },
+        ],
+      },
+      { name: "minHopPriceX36", type: "uint256[]" },
+      { name: "amountIn", type: "uint128" },
+      { name: "amountOutMinimum", type: "uint128" },
+    ],
+  },
+] as const;
+
+/**
+ * Calldata for UniversalRouter.execute: exact-in swap of `amountIn` `currencyIn` along `path`, at least `minOut` of the
+ * last currency to the sender (the minimum covers the whole route). From the sender's balance through Permit2, or with
+ * `wrapNative` from native HYPE sent as value (currencyIn must then be WHYPE; settled exactly as in nativeBuySwap).
+ */
+export function exactInPathSwap(currencyIn: Address, path: PathKey[], amountIn: bigint, minOut: bigint, wrapNative = false) {
+  if (path.length === 0) throw new Error("empty path");
+  const cout = path[path.length - 1].intermediateCurrency;
+  const swap = encodeAbiParameters(exactInParams, [{ currencyIn, path, minHopPriceX36: [], amountIn, amountOutMinimum: minOut }]);
+  if (!wrapNative) {
+    const params = [swap, recipientAmount(currencyIn, amountIn), recipientAmount(cout, minOut)];
+    return { commands: encodePacked(["uint8"], [V4_SWAP]), inputs: [v4Input([SWAP_EXACT_IN, SETTLE_ALL, TAKE_ALL], params)] };
+  }
+  const params = [
+    swap,
+    encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "bool" }], [currencyIn, amountIn, false]), // router pays, exactly
+    recipientAmount(cout, minOut),
+  ];
+  return {
+    commands: encodePacked(["uint8", "uint8"], [WRAP_ETH, V4_SWAP]),
+    inputs: [recipientAmount(ADDRESS_THIS, amountIn), v4Input([SWAP_EXACT_IN, SETTLE, TAKE_ALL], params)],
+  };
+}

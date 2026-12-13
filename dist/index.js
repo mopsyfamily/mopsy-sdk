@@ -7,3 +7,4 @@ export * from "./locker.js";
 export * from "./metadata.js";
 export * from "./pool.js";
 export * from "./tx.js";
+export * from "./v3.js";

@@ -1,4 +1,4 @@
-import { type Address } from "viem";
+import { type Address, type Hex } from "viem";
 /** Every MOPSY pool: 1% LP fee, tick spacing 200, the MOPSY hook (FairLaunchFactory.LP_FEE and TICK_SPACING). */
 export declare const LP_FEE = 10000;
 export declare const TICK_SPACING = 200;
@@ -40,6 +40,35 @@ export declare function nativeBuySwap(key: ReturnType<typeof poolKey>, zeroForOn
  * router holds from reaching the seller.
  */
 export declare function nativeSellSwap(key: ReturnType<typeof poolKey>, zeroForOne: boolean, whype: Address, hypeOut: bigint, maxIn: bigint): {
+    commands: `0x${string}`;
+    inputs: `0x${string}`[];
+};
+/** v4-periphery PathKey: the next currency of a route and the pool that reaches it. */
+export type PathKey = {
+    intermediateCurrency: Address;
+    fee: number;
+    tickSpacing: number;
+    hooks: Address;
+    hookData: Hex;
+};
+/**
+ * Calldata for UniversalRouter.execute: exact-in swap of `amountIn` `currencyIn` along `path`, at least `minOut` of the
+ * last currency to the sender (the minimum covers the whole route). From the sender's balance through Permit2, or with
+ * `wrapNative` from native HYPE sent as value (currencyIn must then be WHYPE; settled exactly as in nativeBuySwap).
+ */
+export declare function exactInPathSwap(currencyIn: Address, path: PathKey[], amountIn: bigint, minOut: bigint, wrapNative?: boolean): {
+    commands: `0x${string}`;
+    inputs: `0x${string}`[];
+};
+/** An exact-in path re-keyed for exact-out (router and quoter): hop i names its input currency, not its output. */
+export declare const exactOutPath: (tokenIn: Address, path: PathKey[]) => PathKey[];
+/**
+ * Sell `tokenIn` along an exact-in `path` ending in WHYPE for native HYPE, exact-out like nativeSellSwap: the seller
+ * receives exactly `hypeOut` HYPE and sells at most `maxIn` tokens (the slippage limit). The WHYPE out is taken to the
+ * router, unwrapped into the router itself, and exactly `hypeOut` is TRANSFERred, so WHYPE or HYPE already sitting in
+ * the router can never reach the seller.
+ */
+export declare function nativeSellPathSwap(tokenIn: Address, path: PathKey[], hypeOut: bigint, maxIn: bigint): {
     commands: `0x${string}`;
     inputs: `0x${string}`[];
 };

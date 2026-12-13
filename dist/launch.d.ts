@@ -42,7 +42,10 @@ export declare const SHARE_X = 2;
  * The factory's own checks, run before sending, so a bad configuration fails here and not in the wallet. Returns the
  * problems found (empty when valid). The factory stays the authority: also simulate the transaction before sending.
  */
-export declare function checkLaunchParams(p: LaunchParams, mode: LaunchMode, value?: bigint): string[];
+export declare function checkLaunchParams(p: LaunchParams, mode: LaunchMode, value?: bigint, quote?: {
+    address: Address;
+    symbol: string;
+}): string[];
 /** Transaction for a Direct launch: `value` is the optional creator buy in native HYPE. */
 export declare function buildLaunch(p: LaunchParams, opts?: {
     value?: bigint;

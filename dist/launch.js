@@ -20,8 +20,9 @@ const BPS = 10_000;
  * The factory's own checks, run before sending, so a bad configuration fails here and not in the wallet. Returns the
  * problems found (empty when valid). The factory stays the authority: also simulate the transaction before sending.
  */
-export function checkLaunchParams(p, mode, value = 0n) {
+export function checkLaunchParams(p, mode, value = 0n, quote = { address: WHYPE, symbol: "WHYPE" }) {
     const e = [];
+    const isQuote = p.quote.toLowerCase() === quote.address.toLowerCase();
     const isTier = (b) => FEE_TIERS_BPS.includes(b);
     if (!p.name.trim() || !p.symbol.trim())
         e.push("name and symbol are required");
@@ -32,8 +33,8 @@ export function checkLaunchParams(p, mode, value = 0n) {
             e.push("a bonding launch has exactly 1,000,000,000 tokens (1e27 wei)");
         if (p.startTick !== 0)
             e.push("a bonding launch has startTick 0: the curve sets every price");
-        if (p.quote.toLowerCase() !== WHYPE.toLowerCase())
-            e.push("a bonding launch is quoted in WHYPE");
+        if (!isQuote)
+            e.push(`a bonding launch is quoted in ${quote.symbol}`);
     }
     else {
         if (p.totalSupply < MIN_SUPPLY || p.totalSupply > MAX_SUPPLY)
@@ -53,8 +54,8 @@ export function checkLaunchParams(p, mode, value = 0n) {
         if (p.shareSocialId === 0n || p.shareRecipient !== zeroAddress || p.shareBps === 0) {
             e.push("a social recipient needs its account id, shareBps > 0 and no shareRecipient");
         }
-        if (p.quote.toLowerCase() !== WHYPE.toLowerCase())
-            e.push("social recipients are paid in WHYPE: quote must be WHYPE");
+        if (!isQuote)
+            e.push(`social recipients are paid in ${quote.symbol}: quote must be ${quote.symbol}`);
     }
     else {
         e.push("shareKind must be 0 (wallet), 1 (GitHub) or 2 (X)");

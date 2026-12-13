@@ -8,3 +8,4 @@ export * from "./locker.ts";
 export * from "./metadata.ts";
 export * from "./pool.ts";
 export * from "./tx.ts";
+export * from "./v3.ts";

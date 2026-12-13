@@ -1,9 +1,10 @@
 // Offline tests: curve math against the contract's own test vector, metadata round trips, launch checks and calldata.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeFunctionData, zeroAddress, type Address } from "viem";
+import { decodeAbiParameters, decodeFunctionData, zeroAddress, type Address } from "viem";
 import {
   MOPSY,
+  MOPSY_TOKEN,
   UNISWAP,
   WHYPE,
   bonding,
@@ -187,4 +188,133 @@ test("locker: builders approve then lock, on the deployed locker unless told oth
   assert.equal(sw.functionName, "sweep");
   assert.deepEqual(sw.args, [WHYPE]);
   assert.equal(claimLock(lock).to, lock);
+});
+
+// ── MOPSY V3 (TOKEN/MOPSY launches, not deployed) ──
+
+test("V3 is not deployed: no addresses, and the builders say so", async () => {
+  const { MOPSY_V3, buildLaunchV3, curveBuyV3, mopsyRoute } = await import("../src/index.ts");
+  assert.deepEqual(MOPSY_V3, {});
+  const p = { ...direct, quote: MOPSY_TOKEN, buyAmount: 0n };
+  assert.throws(() => buildLaunchV3(p, "direct"), /MOPSY V3 is not deployed/);
+  assert.throws(() => curveBuyV3({ token, amountIn: 1n, minOut: 1n, deadline: 1n }), /MOPSY V3 is not deployed/);
+  assert.throws(() => mopsyRoute(token, "buy"), /MOPSY V3 is not deployed/);
+});
+
+const factoryV3: Address = "0x5555555555555555555555555555555555555555";
+const curveV3: Address = "0x6666666666666666666666666666666666666666";
+const hookV3: Address = "0x7777777777777777777777777777777777777777";
+
+test("V3 bonding opens at 10M MOPSY, graduates at ~166.7M after raising ~32.8M", async () => {
+  const { BONDING_START_MCAP_V3 } = await import("../src/index.ts");
+  const c = bonding.init(S, BONDING_START_MCAP_V3);
+  const g = bonding.buy(c, c.q0, c.t0, 10n ** 30n);
+  const raised = Number(g.used / 10n ** 18n);
+  assert.ok(Math.abs(raised - 32_792_371) <= 1, `raised ${raised}`); // test/v3/V3.t.sol: 32,792,371 MOPSY
+  const gradMcap = (Number(c.q0 + g.used) / Number(c.tGrad)) * Number(S) / 1e18; // price at graduation x supply
+  assert.ok(Math.abs(gradMcap / 1e6 - 166.67) < 0.01, `graduation ${gradMcap}`);
+});
+
+test("V3 launch: MOPSY quote and presets, approve then launch, no value", async () => {
+  const { checkLaunchParamsV3, buildLaunchV3, mopsyPresetTicks, fdvAtTick, erc20Abi, fairLaunchFactoryV3Abi } = await import("../src/index.ts");
+  const p = { ...direct, quote: MOPSY_TOKEN, startTick: 0, buyAmount: 10n ** 24n };
+  const presets = mopsyPresetTicks(1e9);
+  assert.deepEqual(presets.map((x) => x.mcap), [10_000_000, 30_000_000, 100_000_000]);
+  for (const x of presets) assert.ok(Math.abs(fdvAtTick(x.startTick!, 1e9, 18) / x.mcap - 1) < 0.011); // tick rounding: <1%
+  const d = { ...p, startTick: presets[0].startTick! };
+  assert.deepEqual(checkLaunchParamsV3(d, "direct"), []);
+  assert.deepEqual(checkLaunchParamsV3(p, "bonding"), []);
+  assert.match(checkLaunchParamsV3({ ...d, quote: WHYPE }, "direct").join(), /quoted in MOPSY/);
+  assert.match(checkLaunchParamsV3({ ...p, quote: WHYPE }, "bonding").join(), /quoted in MOPSY/);
+  assert.match(checkLaunchParamsV3({ ...d, buyAmount: 0n }, "direct").join(), /lock needs a launch buy/);
+  assert.deepEqual(checkLaunchParams(direct, "direct", 10n ** 18n), []); // V2 unchanged
+
+  const [ap, launch] = buildLaunchV3(p, "bonding", { factory: factoryV3, metadata: { website: "https://example.com/", extra: [] } });
+  assert.equal(ap.to, MOPSY_TOKEN);
+  assert.deepEqual(decodeFunctionData({ abi: erc20Abi, data: ap.data }).args, [factoryV3, 10n ** 24n]);
+  assert.equal(launch.to, factoryV3);
+  assert.equal(launch.value, 0n);
+  const dl = decodeFunctionData({ abi: fairLaunchFactoryV3Abi, data: launch.data });
+  assert.equal(dl.functionName, "launchBonding");
+  assert.equal(dl.args.length, 1); // no start bounds in V3
+  assert.equal(dl.args[0].buyAmount, 10n ** 24n);
+  assert.equal(decodeLinks(launch.data)?.website, "https://example.com/");
+  assert.equal(buildLaunchV3({ ...d, lockBps: 0, buyAmount: 0n }, "direct", { factory: factoryV3 }).length, 1); // no buy, no approval
+});
+
+test("V3 curve: buy and sell in MOPSY, no value, no unwrap", async () => {
+  const { curveBuyV3, curveSellV3, bondingCurveV3Abi } = await import("../src/index.ts");
+  const b = curveBuyV3({ token, amountIn: 5n, minOut: 1n, deadline: 9n }, { curve: curveV3 });
+  assert.equal(b.to, curveV3);
+  assert.equal(b.value, 0n);
+  assert.deepEqual(decodeFunctionData({ abi: bondingCurveV3Abi, data: b.data }).args, [token, 5n, 1n, 9n]);
+  const s = decodeFunctionData({ abi: bondingCurveV3Abi, data: curveSellV3({ token, tokensIn: 7n, minOut: 2n, deadline: 9n }, { curve: curveV3 }).data });
+  assert.equal(s.functionName, "sell");
+  assert.deepEqual(s.args, [token, 7n, 2n, 9n]);
+});
+
+test("V3 route: WHYPE → MOPSY (V2 hook) → TOKEN (V3 hook), as the fork tests path it", async () => {
+  const { mopsyRoute, mopsyWhypePoolKey, routeSwapExactIn } = await import("../src/index.ts");
+  const k = mopsyWhypePoolKey();
+  assert.equal(k.currency0, MOPSY_TOKEN); // MOPSY is currency0 of the live pool
+  assert.equal(k.currency1, WHYPE);
+  assert.equal(k.hooks, MOPSY.hook);
+  const buy = mopsyRoute(token, "buy", { hook: hookV3 });
+  assert.equal(buy.currencyIn, WHYPE);
+  assert.deepEqual(
+    buy.path.map((h) => [h.intermediateCurrency, h.fee, h.tickSpacing, h.hooks]),
+    [[MOPSY_TOKEN, 10_000, 200, MOPSY.hook], [token, 10_000, 200, hookV3]],
+  );
+  const sell = mopsyRoute(token, "sell", { hook: hookV3 });
+  assert.equal(sell.currencyIn, token);
+  assert.deepEqual(sell.path.map((h) => [h.intermediateCurrency, h.hooks]), [[MOPSY_TOKEN, hookV3], [WHYPE, MOPSY.hook]]);
+
+  const t = routeSwapExactIn(token, { side: "buy", amountIn: 10n ** 18n, minOut: 1n, deadline: 2_000_000_000n }, { hook: hookV3 });
+  assert.equal(t.to, UNISWAP.universalRouter);
+  assert.equal(t.value, 0n);
+  const d = decodeFunctionData({ abi: universalRouterAbi, data: t.data });
+  assert.equal(d.args[0], "0x10"); // V4_SWAP
+  const [actions, params] = decodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], d.args[1][0]);
+  assert.equal(actions, "0x070c0f"); // SWAP_EXACT_IN, SETTLE_ALL, TAKE_ALL
+  const [ep] = decodeAbiParameters(
+    [{ type: "tuple", components: [{ name: "currencyIn", type: "address" }, { name: "path", type: "tuple[]", components: [{ name: "intermediateCurrency", type: "address" }, { name: "fee", type: "uint24" }, { name: "tickSpacing", type: "int24" }, { name: "hooks", type: "address" }, { name: "hookData", type: "bytes" }] }, { name: "minHopPriceX36", type: "uint256[]" }, { name: "amountIn", type: "uint128" }, { name: "amountOutMinimum", type: "uint128" }] }],
+    params[0],
+  );
+  assert.equal(ep.currencyIn, WHYPE);
+  assert.equal(ep.path[1].intermediateCurrency, token);
+  assert.equal(ep.amountIn, 10n ** 18n);
+
+  const n = routeSwapExactIn(token, { side: "buy", amountIn: 10n ** 16n, minOut: 1n, deadline: 2_000_000_000n, native: true }, { hook: hookV3 });
+  assert.equal(n.value, 10n ** 16n);
+  assert.equal(decodeFunctionData({ abi: universalRouterAbi, data: n.data }).args[0], "0x0b10"); // WRAP_ETH, V4_SWAP
+  assert.throws(() => routeSwapExactIn(token, { side: "sell", amountIn: 1n, minOut: 1n, deadline: 1n, native: true }, { hook: hookV3 }), /native HYPE out/);
+});
+
+test("V3 sell for native HYPE: exact-out TOKEN → MOPSY → WHYPE, take to the router, unwrap and transfer exactly hypeOut", async () => {
+  const { routeSellForHype } = await import("../src/index.ts");
+  const t = routeSellForHype(token, { hypeOut: 3n * 10n ** 16n, maxIn: 5n * 10n ** 20n, deadline: 2_000_000_000n }, { hook: hookV3 });
+  assert.equal(t.to, UNISWAP.universalRouter);
+  assert.equal(t.value, 0n);
+  const d = decodeFunctionData({ abi: universalRouterAbi, data: t.data });
+  assert.equal(d.args[0], "0x100c05"); // V4_SWAP, UNWRAP_WETH, TRANSFER
+  assert.equal(d.args[2], 2_000_000_000n);
+  const [v4, unwrap, transfer] = d.args[1];
+  const [actions, params] = decodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], v4);
+  assert.equal(actions, "0x090c0e"); // SWAP_EXACT_OUT, SETTLE_ALL, TAKE
+  const [ep] = decodeAbiParameters(
+    [{ type: "tuple", components: [{ name: "currencyOut", type: "address" }, { name: "path", type: "tuple[]", components: [{ name: "intermediateCurrency", type: "address" }, { name: "fee", type: "uint24" }, { name: "tickSpacing", type: "int24" }, { name: "hooks", type: "address" }, { name: "hookData", type: "bytes" }] }, { name: "minHopPriceX36", type: "uint256[]" }, { name: "amountOut", type: "uint128" }, { name: "amountInMaximum", type: "uint128" }] }],
+    params[0],
+  );
+  assert.equal(ep.currencyOut, WHYPE);
+  // Each hop names its input: TOKEN through the V3 pool, then MOPSY through the MOPSY/WHYPE pool.
+  assert.deepEqual(ep.path.map((h) => [h.intermediateCurrency, h.fee, h.tickSpacing, h.hooks, h.hookData]), [[token, 10_000, 200, hookV3, "0x"], [MOPSY_TOKEN, 10_000, 200, MOPSY.hook, "0x"]]);
+  assert.deepEqual(ep.minHopPriceX36, []);
+  assert.equal(ep.amountOut, 3n * 10n ** 16n);
+  assert.equal(ep.amountInMaximum, 5n * 10n ** 20n);
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "uint256" }], params[1]), [token, 5n * 10n ** 20n]); // SETTLE_ALL
+  const ADDRESS_THIS = "0x0000000000000000000000000000000000000002";
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], params[2]), [WHYPE, ADDRESS_THIS, 3n * 10n ** 16n]); // TAKE to the router
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "uint256" }], unwrap), [ADDRESS_THIS, 3n * 10n ** 16n]); // unwrap into the router
+  assert.deepEqual(decodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], transfer), [zeroAddress, "0x0000000000000000000000000000000000000001", 3n * 10n ** 16n]); // exactly hypeOut to the sender
+  assert.throws(() => routeSellForHype(token, { hypeOut: 1n, maxIn: 1n, deadline: 1n }), /MOPSY V3 is not deployed/);
 });

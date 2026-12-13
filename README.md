@@ -131,6 +131,37 @@ Also: `claimLockRewards(lock)` and `sweepLock(lock, asset)` forward holder rewar
 `getLockerLock`, `getLockerLocks(from, count)`, `getLockerLockCount` and `lockerVested` read state.
 The launch-time locks of the VestingVault (`getLocks`, `releaseLock`) are live and unchanged.
 
+## MOPSY pairs, V3 (not deployed)
+
+V3 is a second, separate factory, curve and hook where launches pair with the official MOPSY token
+(`MOPSY_TOKEN`) instead of WHYPE. Every amount is in MOPSY wei; USD is only ever an estimate. Bonding launches open at
+a fixed 10M MOPSY market cap (`BONDING_START_MCAP_V3`) and graduate at 50/3 of it (about 166.7M MOPSY, after raising
+about 32.8M). Direct launches open at a preset (`MOPSY_PRESETS`: 10M, 30M or 100M MOPSY) or a custom market cap.
+
+**It is not deployed yet.** `MOPSY_V3` holds no address, and every V3 builder throws "MOPSY V3 is not deployed"
+unless given addresses yourself (`{ factory }`, `{ curve }`, `{ hook }`), for example from a local fork. V2 is unchanged.
+
+```ts
+import { buildLaunchV3, checkLaunchParamsV3, mopsyPresetTicks, curveBuyV3, routeSwapExactIn, routeSellForHype, MOPSY_TOKEN } from "mopsy-sdk";
+
+const startTick = mopsyPresetTicks(1e9)[0].startTick!; // 10M MOPSY for 1B tokens
+const p = { ...params, quote: MOPSY_TOKEN, startTick, buyAmount }; // creator buy in MOPSY, no native value
+checkLaunchParamsV3(p, "direct"); // [] when valid
+const [approveTx, launchTx] = buildLaunchV3(p, "direct", { factory }); // approve MOPSY, then launch
+const buy = curveBuyV3({ token, amountIn, minOut, deadline }, { curve }); // approve the curve for MOPSY first
+const fromHype = routeSwapExactIn(token, { side: "buy", amountIn, minOut, deadline, native: true }, { hook });
+const toHype = routeSellForHype(token, { hypeOut, maxIn, deadline }, { hook }); // routerApprovals(token, …) first
+```
+
+- **Paying with HYPE crosses two pools.** `mopsyRoute` gives the Universal Router path WHYPE → MOPSY (the live V2 pool)
+  → TOKEN (the V3 pool), and back for sells. Both pools charge their fees: about 4%+ to buy and 5%+ to sell. Show the
+  total before signing.
+- **Selling for native HYPE is exact-out.** `routeSellForHype` pays exactly `hypeOut` HYPE and sells at most `maxIn`
+  tokens (the ones you offer). Take `hypeOut` from the V4 Quoter's `quoteExactInput` on `mopsyRoute(token, "sell").path`
+  for those tokens, minus your slippage. No value; needs `routerApprovals(token, …)` like any router sell.
+- **The curve can't be called inside a v4 swap.** While a V3 launch is bonding, buy MOPSY first, then `curveBuyV3`.
+- **Every V3 price follows MOPSY.** The MOPSY/WHYPE pool is small; a MOPSY move reprices every V3 token at once.
+
 ## Things to know
 
 - **Simulate before sending.** `checkLaunchParams` covers the factory's rules, but the contracts are the authority.
